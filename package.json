@@ -1,0 +1,10 @@
+{
+  "name": "lightblueprint",
+  "version": "1.0.0",
+  "description": "Tumblewright: a marble contraption puzzle that runs in the browser.",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "start": "npx http-server -c-1 -p 8080 ."
+  }
+}
