@@ -392,30 +392,55 @@
     return `rgb(${f(n >> 16)}, ${f((n >> 8) & 255)}, ${f(n & 255)})`;
   }
 
-  /** Draws a part centred on a small square canvas, for the tray and the help sheet. */
-  function drawIcon(canvas, part, turn, fixed) {
+  /** Draws a part centred on a small square canvas, for the tray, the help sheet and dragging. */
+  function drawIcon(canvas, part, turn, fixed, cssSize) {
     const dpr = root.devicePixelRatio || 1;
-    const size = canvas.clientWidth || 40;
+    const size = cssSize || canvas.clientWidth || 40;
     canvas.width = Math.round(size * dpr);
     canvas.height = Math.round(size * dpr);
     const ctx = canvas.getContext('2d');
-    const k = canvas.width / (CELL * 1.3);
-    ctx.setTransform(k, 0, 0, k, CELL * 0.15 * k, CELL * 0.15 * k);
-    if (part === 'eraser') {
-      ctx.fillStyle = '#f2ede6';
-      ctx.save();
-      ctx.translate(10, 10);
-      ctx.rotate(-0.6);
-      roundRect(ctx, -8, -4, 16, 8, 1.5);
-      ctx.fill();
-      ctx.fillStyle = '#d9534f';
-      roundRect(ctx, -8, -4, 6, 8, 1.5);
-      ctx.fill();
-      ctx.restore();
-      return;
-    }
+    const margin = cssSize ? 0 : 0.15; // a dragged part is drawn at full square size
+    const k = canvas.width / (CELL * (1 + margin * 2));
+    ctx.setTransform(k, 0, 0, k, CELL * margin * k, CELL * margin * k);
     drawPart(ctx, part, turn, fixed, 0, 0, 0, false);
   }
 
-  root.TWArt = { drawBackdrop, drawTile, drawPart, drawMarble, drawIcon, marbleColor, roundRect };
+  /** A soft pulsing ring and arrow on the hopper the next marble comes from. */
+  function drawNextHopper(ctx, c, r, time) {
+    const x = c * CELL + CELL / 2, y = r * CELL + CELL / 2;
+    const a = 0.45 + 0.35 * Math.sin(time * 5);
+    ctx.strokeStyle = `rgba(255, 244, 200, ${a})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, y - 2, 11, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(255, 244, 200, ${a})`;
+    const by = y + 6 + Math.sin(time * 5) * 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x - 3, by);
+    ctx.lineTo(x + 3, by);
+    ctx.lineTo(x, by + 3.5);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  /** Marbles already caught, resting in the bottom of the basket. */
+  function drawCaught(ctx, c, r, count) {
+    const R = TW.RADIUS * 0.8;
+    for (let i = 0; i < count; i++) {
+      const col = i % 4, row = Math.floor(i / 4);
+      const x = c * CELL + 4.5 + col * 3.7 + (row % 2) * 1.8;
+      const y = r * CELL + 17.5 - row * 3.2;
+      ctx.fillStyle = marbleColor(i);
+      ctx.beginPath();
+      ctx.arc(x, y, R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.beginPath();
+      ctx.arc(x - 0.7, y - 0.7, 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  root.TWArt = { drawBackdrop, drawTile, drawPart, drawMarble, drawIcon, drawNextHopper, drawCaught, marbleColor, roundRect };
 })(typeof self !== 'undefined' ? self : this);

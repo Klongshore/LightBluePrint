@@ -301,14 +301,18 @@
   const GRAVITY = 600;
   const RADIUS = 3;
   const MAX_SPEED = 420;
-  const FIRST_RELEASE = 0.4;
-  const RELEASE_GAP = 0.9;
+  const RELEASE_DELAY = 0.15;
   const STILL_LIMIT = 1.25;
   const AGE_LIMIT = 25;
 
-  /** Runs the marbles for one attempt. Fixed time steps, so a layout always plays out the same way. */
+  /**
+   * Runs one dropped marble. Fixed time steps, so a layout always plays out the same way.
+   * drop.hopper picks the hopper; drop.index is the marble's number in the attempt (it sets the
+   * marble's colour and a tiny sideways nudge, so not every marble falls on exactly the same line).
+   */
   class Sim {
-    constructor(board) {
+    constructor(board, drop) {
+      const d = drop || { hopper: 0, index: 0 };
       this.segs = [];
       this.rounds = [];
       for (let r = 0; r < ROWS; r++) {
@@ -331,13 +335,8 @@
       this.goals = board.cellsOf(TILE.GOAL);
       this.grinders = board.cellsOf(TILE.GRINDER);
       this.hoppers = board.cellsOf(TILE.HOPPER);
-      this.schedule = [];
-      for (let i = 0; i < board.level.perHopper; i++) {
-        for (let h = 0; h < this.hoppers.length; h++) this.schedule.push({ time: FIRST_RELEASE + i * RELEASE_GAP + h * 0.3, hopper: h });
-      }
-      this.schedule.sort((a, b) => a.time - b.time);
-      this.total = this.schedule.length;
-      this.need = board.level.need;
+      this.schedule = [{ time: RELEASE_DELAY, hopper: d.hopper % this.hoppers.length, index: d.index }];
+      this.total = 1;
       this.marbles = [];
       this.events = [];
       this.time = 0;
@@ -348,20 +347,16 @@
 
     get finished() { return this.released >= this.total && this.scored + this.lost >= this.total; }
 
-    get won() { return this.finished && this.scored >= this.need; }
-
-    /** True once so many marbles are lost that the goal can't be reached. */
-    get hopeless() { return this.total - this.lost < this.need; }
-
     step() {
       this.time += DT;
       while (this.released < this.schedule.length && this.schedule[this.released].time <= this.time) {
-        const [hc, hr] = this.hoppers[this.schedule[this.released].hopper];
+        const rel = this.schedule[this.released];
+        const [hc, hr] = this.hoppers[rel.hopper];
         const m = {
-          x: (hc + 0.5) * CELL + (((this.released * 3) % 5) - 2) * 0.4,
+          x: (hc + 0.5) * CELL + (((rel.index * 3) % 5) - 2) * 0.4,
           y: (hr + 0.55) * CELL,
           vx: 0, vy: 20,
-          state: 'rolling', reason: '', still: 0, age: 0, spin: 0, hue: this.released, doneTime: 0,
+          state: 'rolling', reason: '', still: 0, age: 0, spin: 0, hue: rel.index, doneTime: 0,
         };
         this.marbles.push(m);
         this.events.push({ kind: 'release', x: m.x, y: m.y, strength: 0 });
@@ -522,11 +517,69 @@
     }
   }
 
-  /** Builds a board for the level, places the layout, and plays it to the end. */
-  function play(level, layout, maxSeconds) {
-    const board = new Board(level);
-    board.apply(layout);
-    return new Sim(board).runToEnd(maxSeconds);
+  // ------------------------------------------------------------------ an attempt at a puzzle
+
+  /**
+   * One go at a puzzle: the player drops the marbles one at a time, from the hoppers in turn,
+   * and may change the contraption between drops.
+   */
+  class Attempt {
+    constructor(level, hopperCount) {
+      this.hoppers = Math.max(1, hopperCount);
+      this.total = level.perHopper * this.hoppers;
+      this.need = level.need;
+      this.dropped = 0;
+      this.scored = 0;
+      this.lost = 0;
+      this.mostParts = 0; // the most parts on the board for any drop
+    }
+
+    get left() { return this.total - this.dropped; }
+
+    get won() { return this.scored >= this.need; }
+
+    /** True once so many marbles are lost that the basket can't get enough. */
+    get hopeless() { return this.scored + this.left < this.need; }
+
+    get over() { return this.won || this.hopeless || this.left <= 0; }
+
+    /** The hopper and number of the next marble. */
+    nextDrop() { return { hopper: this.dropped % this.hoppers, index: this.dropped }; }
+
+    /** Starts the next marble on the board as it stands now. */
+    drop(board) {
+      if (this.over) return null;
+      this.mostParts = Math.max(this.mostParts, board.partsUsed());
+      const sim = new Sim(board, this.nextDrop());
+      this.dropped++;
+      return sim;
+    }
+
+    /** Counts a marble whose run has finished. */
+    record(sim) {
+      this.scored += sim.scored;
+      this.lost += sim.lost;
+    }
+  }
+
+  /**
+   * Plays a whole attempt. layouts is one layout for every drop, or a list with one layout per drop
+   * (the last one is reused when the list runs out).
+   */
+  function play(level, layouts, maxSeconds) {
+    const plan = Array.isArray(layouts) ? layouts : [layouts];
+    const probe = new Board(level);
+    const attempt = new Attempt(level, probe.cellsOf(TILE.HOPPER).length);
+    while (!attempt.over) {
+      const board = new Board(level);
+      board.apply(plan[Math.min(attempt.dropped, plan.length - 1)]);
+      const sim = attempt.drop(board);
+      sim.runToEnd(maxSeconds || 60);
+      if (!sim.finished) sim.lost++; // ran out of time: count it as lost
+      attempt.record(sim);
+      attempt.lastSim = sim;
+    }
+    return attempt;
   }
 
   // ------------------------------------------------------------------ progress
@@ -571,7 +624,7 @@
   const api = {
     COLS, ROWS, CELL, WIDTH, HEIGHT, PARTS, PART_INFO, PART_BY_CODE, TILE, FIXED_CHARS,
     DT, RADIUS, BELT_SPEED, SPRING_LAUNCH, LOOKAHEAD,
-    parseLevels, Board, Sim, Progress, play, stars, buildPart, buildTile,
+    parseLevels, Board, Sim, Attempt, Progress, play, stars, buildPart, buildTile,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

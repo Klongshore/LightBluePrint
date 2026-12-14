@@ -1,20 +1,19 @@
 /*
- * Tumblewright: the page. Screens, input, the run loop and drawing the board.
+ * Tumblewright: the page. Screens, drag and drop, dropping marbles one at a time, and drawing the board.
  */
 (function () {
   'use strict';
   const TW = window.TW;
   const Art = window.TWArt;
   const STORE_KEY = 'tumblewright-web-v1';
-  const RESULT_DELAY = 0.8;
-  const RUN_LIMIT = 90; // seconds of game time before a run is called off
+  const RESULT_DELAY = 0.7; // seconds between the last marble and the result card
+  const DRAG_START = 6; // pixels the pointer must move before a press becomes a drag
 
   const $ = (id) => document.getElementById(id);
   const el = {
-    canvas: $('board'), wrap: $('boardWrap'), toast: $('toast'),
+    canvas: $('board'), wrap: $('boardWrap'), toast: $('toast'), ghost: $('dragGhost'),
     levelTitle: $('levelTitle'), goalLine: $('goalLine'), counter: $('counter'), hint: $('hintText'),
-    tray: $('tray'), facing: $('facingName'), turn: $('btnTurn'),
-    go: $('btnGo'), fast: $('btnFast'), clear: $('btnClear'),
+    tray: $('tray'), go: $('btnGo'), fast: $('btnFast'), restart: $('btnRestart'), clear: $('btnClear'),
     levels: $('btnLevels'), help: $('btnHelp'), help2: $('btnHelp2'), sound: $('btnSound'), reset: $('btnReset'),
     levelsOverlay: $('levelsOverlay'), levelGrid: $('levelGrid'), levelsSummary: $('levelsSummary'),
     helpOverlay: $('helpOverlay'), helpParts: $('helpParts'), helpClose: $('btnHelpClose'),
@@ -31,14 +30,14 @@
   const state = {
     index: 0,
     board: null,
-    sim: null,
-    mode: 'build', // build, run, result
-    selected: null, // a part name or 'eraser'
-    facing: {}, // part -> facing used for the next placement
+    attempt: null, // this go at the puzzle: how many marbles are left and how many are in the basket
+    sim: null, // the marble rolling now, or the last one
+    mode: 'build', // build, rolling, result
+    facing: {}, // part -> facing for the next one taken from the tray
     fast: false,
     hover: null,
-    accum: 0,
-    endTimer: 0,
+    drag: null, // a press on a tray part or a placed part, which becomes a drag once the pointer moves
+    endTimer: -1,
     time: 0,
     particles: [],
     clearArmed: 0,
@@ -63,8 +62,9 @@
   // ------------------------------------------------------------------ screens
 
   function openLevels() {
-    if (state.mode === 'run') stopRun(true);
+    cancelDrag();
     closeResult();
+    if (state.mode !== 'build') { state.sim = null; state.mode = 'build'; }
     el.levelGrid.innerHTML = '';
     levels.forEach((lv, i) => {
       const open = progress.isOpen(levels, i);
@@ -80,8 +80,7 @@
       b.addEventListener('click', () => { sounds.wake(); sounds.play('click'); el.levelsOverlay.hidden = true; startLevel(i); });
       el.levelGrid.appendChild(b);
     });
-    const done = progress.solvedCount(levels);
-    el.levelsSummary.textContent = `${done} of ${levels.length} puzzles solved`;
+    el.levelsSummary.textContent = `${progress.solvedCount(levels)} of ${levels.length} puzzles solved`;
     el.levelsOverlay.hidden = false;
     if (!state.board) startDemo();
     const first = el.levelGrid.querySelector('button:not([disabled]):not(.solved)') || el.levelGrid.querySelector('button:not([disabled])');
@@ -124,31 +123,39 @@
     if (saved) {
       try { state.board.apply(saved); } catch (e) { state.board.clear(); }
     }
-    state.sim = null;
-    state.mode = 'build';
-    state.fast = false;
-    state.particles = [];
     state.facing = {};
-    const tray = state.board.trayParts();
-    state.selected = tray.find((p) => state.board.leftOf(p) > 0) || tray[0] || 'eraser';
-    closeResult();
     el.levelTitle.textContent = `Puzzle ${i + 1}: ${lv.name}`;
     el.hint.textContent = lv.hint;
     buildTray();
+    newAttempt();
+  }
+
+  /** Every marble goes back in the hoppers. The contraption stays as it is. */
+  function newAttempt() {
+    cancelDrag();
+    state.attempt = new TW.Attempt(levels[state.index], state.board.cellsOf(TW.TILE.HOPPER).length);
+    state.sim = null;
+    state.mode = 'build';
+    state.fast = false;
+    state.endTimer = -1;
+    state.particles = [];
+    closeResult();
     updatePanel();
   }
 
   function buildTray() {
     el.tray.innerHTML = '';
-    const items = state.board.trayParts().concat(['eraser']);
-    items.forEach((p, k) => {
+    state.board.trayParts().forEach((p) => {
       const b = document.createElement('button');
-      b.className = 'slot' + (p === 'eraser' ? ' eraser' : '');
+      b.className = 'slot';
       b.dataset.part = p;
-      b.innerHTML = '<canvas></canvas><span class="slot-name"></span><span class="slot-left"></span>';
-      b.querySelector('.slot-name').textContent = p === 'eraser' ? 'Eraser' : TW.PART_INFO[p].name;
-      b.title = (p === 'eraser' ? 'Take parts off the board' : TW.PART_INFO[p].text) + ` (${p === 'eraser' ? 'E' : k + 1})`;
-      b.addEventListener('click', () => { sounds.wake(); selectPart(p); });
+      b.innerHTML = '<canvas></canvas><span class="slot-name"><span class="slot-title"></span><span class="slot-facing"></span></span><span class="slot-left"></span>';
+      b.querySelector('.slot-title').textContent = TW.PART_INFO[p].name;
+      b.title = `${TW.PART_INFO[p].text} Drag it onto the board.${TW.PART_INFO[p].turns > 1 ? ' Click it to turn it.' : ''}`;
+      b.addEventListener('pointerdown', (e) => trayPointerDown(e, p));
+      b.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); turnTray(p, 1); }
+      });
       el.tray.appendChild(b);
     });
     requestAnimationFrame(refreshTray);
@@ -158,33 +165,20 @@
     if (!state.board) return;
     for (const b of el.tray.children) {
       const p = b.dataset.part;
-      const left = p === 'eraser' ? '' : state.board.leftOf(p);
-      b.classList.toggle('selected', p === state.selected);
+      const left = state.board.leftOf(p);
       b.classList.toggle('empty', left === 0);
-      b.querySelector('.slot-left').textContent = p === 'eraser' ? '' : `×${left}`;
+      b.querySelector('.slot-left').textContent = `×${left}`;
+      b.querySelector('.slot-facing').textContent = TW.PART_INFO[p].turns > 1 ? TW.PART_INFO[p].facings[facingOf(p)] : '';
       b.disabled = state.mode !== 'build';
-      Art.drawIcon(b.querySelector('canvas'), p, p === 'eraser' ? 0 : facingOf(p), false);
+      Art.drawIcon(b.querySelector('canvas'), p, facingOf(p), false);
     }
-    const p = state.selected;
-    const facings = p && p !== 'eraser' ? TW.PART_INFO[p].facings : [''];
-    el.facing.textContent = p === 'eraser' ? 'click a part to take it off' : (facings[facingOf(p)] || 'any way');
-    el.turn.disabled = state.mode !== 'build' || !p || p === 'eraser' || TW.PART_INFO[p].turns < 2;
   }
 
   function facingOf(p) { return state.facing[p] || 0; }
 
-  function selectPart(p) {
-    if (state.mode !== 'build') return;
-    if (state.selected === p && p !== 'eraser') turnSelected(1);
-    else { state.selected = p; sounds.play('click'); }
-    refreshTray();
-  }
-
-  function turnSelected(step) {
-    const p = state.selected;
-    if (!p || p === 'eraser') return;
+  function turnTray(p, step) {
     const n = TW.PART_INFO[p].turns;
-    if (n < 2) return;
+    if (n < 2) { sounds.play('deny'); toast(`A ${TW.PART_INFO[p].name.toLowerCase()} works the same any way round.`); return; }
     state.facing[p] = (((facingOf(p) + step) % n) + n) % n;
     sounds.play('turn');
     refreshTray();
@@ -193,25 +187,19 @@
   function updatePanel() {
     const lv = levels[state.index];
     const board = state.board;
-    if (!board) return;
-    const hoppers = board.cellsOf(TW.TILE.HOPPER).length;
-    const total = hoppers * lv.perHopper;
-    el.goalLine.textContent = lv.need >= total
-      ? `Get all ${total} marbles into the basket.`
-      : `Get ${lv.need} of the ${total} marbles into the basket.`;
-    const used = board.partsUsed();
-    const best = progress.isSolved(lv.name) ? `  ·  best ${progress.best[lv.name]}` : '';
-    if (state.sim) {
-      el.counter.textContent = `In the basket: ${state.sim.scored} of ${lv.need}   ·   lost: ${state.sim.lost}`;
-    } else {
-      el.counter.textContent = `Parts used: ${used}  ·  par ${lv.par}${best}`;
-    }
-    const running = state.mode !== 'build';
-    el.go.textContent = running ? 'Stop and tinker' : 'Drop marbles';
-    el.go.classList.toggle('running', running);
+    const at = state.attempt;
+    if (!board || !at) return;
+    el.goalLine.textContent = lv.need >= at.total
+      ? `Get all ${at.total} marbles into the basket.`
+      : `Get ${lv.need} of the ${at.total} marbles into the basket.`;
+    const best = progress.isSolved(lv.name) ? `, best ${progress.best[lv.name]}` : '';
+    el.counter.textContent = `Marbles left: ${at.left}  ·  in the basket: ${at.scored} of ${lv.need}  ·  parts: ${board.partsUsed()} (par ${lv.par}${best})`;
+    el.go.textContent = state.mode === 'rolling' ? 'Rolling…' : at.left === 1 ? 'Drop the last marble' : 'Drop a marble';
+    el.go.classList.toggle('running', state.mode === 'rolling');
+    el.go.disabled = state.mode !== 'build' || at.over;
     el.fast.classList.toggle('on', state.fast);
-    el.fast.disabled = !running;
-    el.clear.disabled = running || used === 0;
+    el.restart.disabled = state.mode === 'rolling' || at.dropped === 0;
+    el.clear.disabled = state.mode !== 'build' || board.partsUsed() === 0;
     el.clear.textContent = state.clearArmed > 0 ? 'Sure? Clear all' : 'Clear';
     refreshTray();
   }
@@ -220,49 +208,7 @@
     el.toast.textContent = text;
     el.toast.classList.add('show');
     clearTimeout(toast.timer);
-    toast.timer = setTimeout(() => el.toast.classList.remove('show'), 1800);
-  }
-
-  // ------------------------------------------------------------------ building
-
-  function clickCell(c, r, right) {
-    const b = state.board;
-    if (!b || state.mode !== 'build') return;
-    const placed = b.partAt(c, r);
-    if (right || state.selected === 'eraser') {
-      if (placed && !placed.fixed) { b.remove(c, r); sounds.play('remove'); saveLayout(); }
-      else if (placed) { sounds.play('deny'); toast("Steel parts come with the puzzle and can't be moved."); }
-      updatePanel();
-      return;
-    }
-    if (placed) {
-      if (placed.fixed) { sounds.play('deny'); toast("Steel parts come with the puzzle and can't be moved."); return; }
-      if (b.rotate(c, r, 1)) { sounds.play('turn'); state.facing[placed.part] = placed.turn; saveLayout(); }
-      else { sounds.play('deny'); toast(`A ${TW.PART_INFO[placed.part].name.toLowerCase()} works the same any way round. Right-click to take it off.`); }
-      updatePanel();
-      return;
-    }
-    const p = state.selected;
-    if (!p) return;
-    const tile = b.tileAt(c, r);
-    if (tile !== TW.TILE.EMPTY) {
-      sounds.play('deny');
-      toast(tile === TW.TILE.NOBUILD ? "Nothing can be built on hatched squares." : "That square is taken.");
-      return;
-    }
-    if (b.leftOf(p) <= 0) {
-      sounds.play('deny');
-      toast(`No ${TW.PART_INFO[p].name.toLowerCase()}s left. Take one off the board to move it.`);
-      return;
-    }
-    b.place(c, r, p, facingOf(p));
-    sounds.play('place');
-    saveLayout();
-    if (b.leftOf(p) === 0) {
-      const next = b.trayParts().find((q) => b.leftOf(q) > 0);
-      if (next) state.selected = next;
-    }
-    updatePanel();
+    toast.timer = setTimeout(() => el.toast.classList.remove('show'), 1900);
   }
 
   function saveLayout() {
@@ -286,28 +232,158 @@
     updatePanel();
   }
 
-  // ------------------------------------------------------------------ running
+  function sayFixed() { sounds.play('deny'); toast("Steel parts come with the puzzle and can't be moved."); }
 
-  function go() {
-    if (!state.board) return;
-    if (state.mode !== 'build') { stopRun(); return; }
+  // ------------------------------------------------------------------ drag and drop
+
+  function canEdit() {
+    return !!state.board && state.mode === 'build' && el.levelsOverlay.hidden && el.helpOverlay.hidden && el.resultOverlay.hidden;
+  }
+
+  function trayPointerDown(e, part) {
+    sounds.wake();
+    if (e.button !== 0 || !canEdit()) return;
+    e.preventDefault();
+    beginPress(e, { part, turn: facingOf(part), from: null });
+  }
+
+  function beginPress(e, d) {
+    state.drag = Object.assign(d, { startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, moved: false, pointerId: e.pointerId });
+  }
+
+  /** The board square under a point on the screen, or null when the point is off the board. */
+  function cellAtPoint(x, y) {
+    const rect = el.canvas.getBoundingClientRect();
+    if (x < rect.left || y < rect.top || x >= rect.left + rect.width || y >= rect.top + rect.height) return null;
+    const c = Math.floor(((x - rect.left) / rect.width) * TW.COLS);
+    const r = Math.floor(((y - rect.top) / rect.height) * TW.ROWS);
+    return TW.Board.inBounds(c, r) ? [c, r] : null;
+  }
+
+  function pointerMove(e) {
+    const d = state.drag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    if (!d.moved && Math.hypot(d.x - d.startX, d.y - d.startY) > DRAG_START) {
+      if (!d.from && state.board.leftOf(d.part) <= 0) {
+        sounds.play('deny');
+        toast(`No ${TW.PART_INFO[d.part].name.toLowerCase()}s left. Drag one off the board to use it somewhere else.`);
+        state.drag = null;
+        return;
+      }
+      d.moved = true;
+      if (d.from) state.board.remove(d.from[0], d.from[1]); // pick it up off its square
+      document.body.classList.add('dragging');
+      showGhost();
+      sounds.play('click');
+      updatePanel();
+    }
+    if (d.moved) {
+      positionGhost();
+      state.hover = cellAtPoint(d.x, d.y);
+    }
+  }
+
+  function pointerUp(e) {
+    const d = state.drag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    state.drag = null;
+    hideGhost();
+    if (!d.moved) { // a click with no drag turns the part
+      if (d.from) turnPlaced(d.from[0], d.from[1], 1);
+      else turnTray(d.part, 1);
+      return;
+    }
+    const b = state.board;
+    const cell = cellAtPoint(e.clientX, e.clientY);
+    if (!cell) {
+      sounds.play('remove'); // dropped off the board: back in the tray
+    } else if (b.canBuildAt(cell[0], cell[1])) {
+      b.place(cell[0], cell[1], d.part, d.turn);
+      sounds.play('place');
+    } else {
+      if (d.from) b.place(d.from[0], d.from[1], d.part, d.turn); // can't go there: back where it was
+      sounds.play('deny');
+      toast(b.tileAt(cell[0], cell[1]) === TW.TILE.NOBUILD ? 'Nothing can be built on hatched squares.' : 'That square is taken.');
+    }
+    if (!d.from) state.facing[d.part] = d.turn;
     saveLayout();
-    state.sim = new TW.Sim(state.board);
-    state.mode = 'run';
-    state.accum = 0;
-    state.endTimer = 0;
-    state.particles = [];
-    sounds.play('click');
     updatePanel();
   }
 
-  function stopRun(quiet) {
-    state.sim = null;
-    state.mode = 'build';
-    state.fast = false;
-    state.particles = [];
-    closeResult();
-    if (!quiet) sounds.play('click');
+  function cancelDrag() {
+    const d = state.drag;
+    state.drag = null;
+    hideGhost();
+    if (d && d.moved && d.from) state.board.place(d.from[0], d.from[1], d.part, d.turn);
+  }
+
+  function turnDrag(step) {
+    const d = state.drag;
+    const n = TW.PART_INFO[d.part].turns;
+    if (n < 2) return;
+    d.turn = (((d.turn + step) % n) + n) % n;
+    sounds.play('turn');
+    showGhost();
+  }
+
+  function turnPlaced(c, r, step) {
+    const p = state.board.partAt(c, r);
+    if (!p) return;
+    if (p.fixed) { sayFixed(); return; }
+    if (state.board.rotate(c, r, step)) {
+      sounds.play('turn');
+      saveLayout();
+      updatePanel();
+    } else {
+      sounds.play('deny');
+      toast(`A ${TW.PART_INFO[p.part].name.toLowerCase()} works the same any way round. Drag it off the board to put it back.`);
+    }
+  }
+
+  function takeBack(c, r) {
+    const p = state.board.partAt(c, r);
+    if (!p) return;
+    if (p.fixed) { sayFixed(); return; }
+    state.board.remove(c, r);
+    sounds.play('remove');
+    saveLayout();
+    updatePanel();
+  }
+
+  function cellSize() { return el.canvas.getBoundingClientRect().width / TW.COLS; }
+
+  function showGhost() {
+    const d = state.drag;
+    const size = cellSize();
+    el.ghost.style.width = `${size}px`;
+    el.ghost.style.height = `${size}px`;
+    Art.drawIcon(el.ghost, d.part, d.turn, false, size);
+    el.ghost.hidden = false;
+    positionGhost();
+  }
+
+  function positionGhost() {
+    const d = state.drag;
+    const size = cellSize();
+    el.ghost.style.transform = `translate(${d.x - size / 2}px, ${d.y - size / 2}px)`;
+  }
+
+  function hideGhost() {
+    el.ghost.hidden = true;
+    document.body.classList.remove('dragging');
+  }
+
+  // ------------------------------------------------------------------ dropping marbles
+
+  function dropMarble() {
+    if (!state.board || state.mode !== 'build' || !state.attempt || state.attempt.over) return;
+    cancelDrag();
+    saveLayout();
+    state.sim = state.attempt.drop(state.board);
+    state.mode = 'rolling';
+    state.endTimer = -1;
     updatePanel();
   }
 
@@ -329,27 +405,21 @@
     if (state.demo) advanceDemo(dt);
 
     const sim = state.sim;
-    if (state.mode === 'run' && sim) {
-      state.accum += dt * (state.fast ? 4 : 1);
-      let guard = 0;
-      while (state.accum >= TW.DT && guard++ < 4000) {
-        sim.step();
-        state.accum -= TW.DT;
-      }
+    if (state.mode === 'rolling' && sim) {
+      let steps = Math.round((dt * (state.fast ? 4 : 1)) / TW.DT);
+      while (steps-- > 0 && !sim.finished) sim.step();
       handleEvents(sim, true);
-      updateCounter();
-      if (sim.finished || sim.hopeless || sim.time > RUN_LIMIT) {
-        state.endTimer += dt;
-        if (state.endTimer > RESULT_DELAY || (sim.finished && sim.won)) finishRun();
+      if (sim.finished) {
+        state.attempt.record(sim);
+        state.mode = 'build';
+        if (state.attempt.over) state.endTimer = 0;
+        updatePanel();
       }
     }
-  }
-
-  let lastCounter = '';
-  function updateCounter() {
-    const lv = levels[state.index];
-    const t = `In the basket: ${state.sim.scored} of ${lv.need}   ·   lost: ${state.sim.lost}`;
-    if (t !== lastCounter) { el.counter.textContent = t; lastCounter = t; }
+    if (state.endTimer >= 0 && state.mode === 'build') {
+      state.endTimer += dt;
+      if (state.endTimer > RESULT_DELAY) { state.endTimer = -1; finishAttempt(); }
+    }
   }
 
   function handleEvents(sim, loud) {
@@ -379,12 +449,10 @@
     }
   }
 
-  function finishRun() {
-    const sim = state.sim;
+  function finishAttempt() {
+    const at = state.attempt;
     const lv = levels[state.index];
     state.mode = 'result';
-    const won = sim.scored >= lv.need;
-    const used = state.board.partsUsed();
     el.resultButtons.innerHTML = '';
     const add = (label, fn, cls) => {
       const b = document.createElement('button');
@@ -394,7 +462,8 @@
       el.resultButtons.appendChild(b);
       return b;
     };
-    if (won) {
+    if (at.won) {
+      const used = at.mostParts;
       const wasSolved = progress.isSolved(lv.name);
       const newBest = progress.recordSolve(lv.name, used);
       saveProgress();
@@ -403,7 +472,7 @@
       const st = TW.stars(used, lv.par);
       el.resultTitle.textContent = 'Solved!';
       el.resultStars.innerHTML = '★'.repeat(st) + '<span class="off">' + '★'.repeat(3 - st) + '</span>';
-      let text = `${sim.scored} of ${sim.total} marbles in the basket, using ${used} part${used === 1 ? '' : 's'} (par ${lv.par}).`;
+      let text = `${at.scored} marble${at.scored === 1 ? '' : 's'} in the basket, using ${used} part${used === 1 ? '' : 's'} (par ${lv.par}).`;
       if (wasSolved && newBest) text += ' That beats your best.';
       if (used > lv.par) text += ` It can be done with ${lv.par}.`;
       el.resultText.textContent = text;
@@ -411,25 +480,17 @@
       const nextBtn = add(hasNext ? 'Next puzzle' : 'All puzzles', () => {
         if (hasNext && progress.isOpen(levels, state.index + 1)) startLevel(state.index + 1); else openLevels();
       }, 'primary');
-      add('Keep tinkering', () => stopRun(true));
+      add('Keep tinkering', newAttempt);
       add('Puzzles', openLevels);
       el.resultOverlay.hidden = false;
       nextBtn.focus();
     } else {
       sounds.play('fail');
-      const why = {};
-      for (const m of sim.marbles) if (m.state === 'lost') why[m.reason] = (why[m.reason] || 0) + 1;
-      const unreleased = sim.total - sim.released;
-      const parts = [];
-      const say = (n, one, many) => parts.push(`${n} ${n === 1 ? one : many}`);
-      if (why.fellout) say(why.fellout, 'fell out of the bottom', 'fell out of the bottom');
-      if (why.ground) say(why.ground, 'hit a grinder', 'hit a grinder');
-      if (why.stuck || why.toolong) say((why.stuck || 0) + (why.toolong || 0), 'got stuck', 'got stuck');
-      el.resultTitle.textContent = 'Not quite';
+      el.resultTitle.textContent = at.left > 0 ? 'Not enough marbles left' : 'Out of marbles';
       el.resultStars.innerHTML = '';
-      el.resultText.textContent = `${sim.scored} of ${lv.need} needed made it in. ` +
-        (parts.length ? `${capitalize(joinList(parts))}.` : '') + (unreleased > 0 ? ' The run was stopped early.' : '');
-      const again = add('Back to building', () => stopRun(true), 'primary');
+      el.resultText.textContent = `${at.scored} of the ${lv.need} needed made it into the basket` +
+        (at.left > 0 ? `, and the ${at.left} left can't make up the rest.` : '.') + ' Change the contraption and try again.';
+      const again = add('Try again', newAttempt, 'primary');
       add('Puzzles', openLevels);
       el.resultOverlay.hidden = false;
       again.focus();
@@ -437,27 +498,28 @@
     updatePanel();
   }
 
-  function joinList(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
-  function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
-
   // ------------------------------------------------------------------ title demo
 
   function startDemo() {
     const lv = levels[Math.floor(Math.random() * Math.min(levels.length, 8))];
     const b = new TW.Board(lv);
     b.apply(lv.solution);
-    state.demo = { board: b, sim: new TW.Sim(b), wait: 0 };
+    state.demo = { board: b, attempt: new TW.Attempt(lv, b.cellsOf(TW.TILE.HOPPER).length), sim: null, wait: 0 };
   }
 
   function advanceDemo(dt) {
     const d = state.demo;
-    let n = Math.round(dt / TW.DT);
-    while (n-- > 0) d.sim.step();
-    handleEvents(d.sim, false);
-    if (d.sim.finished) {
+    if (!d.sim || d.sim.finished) {
       d.wait += dt;
-      if (d.wait > 1.2) startDemo();
+      if (d.wait < 0.5) return;
+      d.wait = 0;
+      if (d.sim) d.attempt.record(d.sim);
+      if (d.attempt.over) { startDemo(); return; }
+      d.sim = d.attempt.drop(d.board);
     }
+    let n = Math.round(dt / TW.DT);
+    while (n-- > 0 && !d.sim.finished) d.sim.step();
+    handleEvents(d.sim, false);
   }
 
   // ------------------------------------------------------------------ drawing
@@ -466,11 +528,13 @@
     const k = state.scale;
     ctx.setTransform(k, 0, 0, k, 0, 0);
     Art.drawBackdrop(ctx);
-    const board = state.demo ? state.demo.board : state.board;
-    const sim = state.demo ? state.demo.sim : state.sim;
+    const view = state.demo || state;
+    const board = view.board;
+    const sim = view.sim;
+    const attempt = view.attempt;
     if (!board) return;
-    const running = !!sim;
     const t = state.time;
+    const rolling = !!state.demo || state.mode === 'rolling';
     for (let r = 0; r < TW.ROWS; r++) {
       for (let c = 0; c < TW.COLS; c++) {
         const tile = board.tileAt(c, r);
@@ -480,38 +544,50 @@
     for (let r = 0; r < TW.ROWS; r++) {
       for (let c = 0; c < TW.COLS; c++) {
         const p = board.partAt(c, r);
-        if (p) Art.drawPart(ctx, p.part, p.turn, p.fixed, c, r, t, running);
+        if (p) Art.drawPart(ctx, p.part, p.turn, p.fixed, c, r, t, rolling);
       }
     }
-    // build cursor
-    if (!state.demo && state.mode === 'build' && state.hover) {
-      const [c, r] = state.hover;
-      const placed = board.partAt(c, r);
-      const sel = state.selected;
-      let ok = false;
-      if (sel === 'eraser') ok = !!(placed && !placed.fixed);
-      else if (placed) ok = !placed.fixed;
-      else ok = board.canBuildAt(c, r) && sel && board.leftOf(sel) > 0;
-      if (!placed && ok && sel !== 'eraser') {
-        ctx.globalAlpha = 0.5;
-        Art.drawPart(ctx, sel, facingOf(sel), false, c, r, t, false);
-        ctx.globalAlpha = 1;
+    if (!state.demo) {
+      // the hopper the next marble comes from
+      if (state.mode === 'build' && attempt && !attempt.over) {
+        const hoppers = board.cellsOf(TW.TILE.HOPPER);
+        const [hc, hr] = hoppers[attempt.nextDrop().hopper];
+        Art.drawNextHopper(ctx, hc, hr, t);
       }
-      ctx.strokeStyle = ok ? (sel === 'eraser' ? 'rgba(200, 60, 40, 0.9)' : 'rgba(255, 245, 210, 0.95)') : 'rgba(200, 60, 40, 0.7)';
-      ctx.lineWidth = 0.8;
-      ctx.setLineDash([2, 1.5]);
-      ctx.strokeRect(c * TW.CELL + 0.6, r * TW.CELL + 0.6, TW.CELL - 1.2, TW.CELL - 1.2);
-      ctx.setLineDash([]);
+      const d = state.drag;
+      if (d && d.moved && state.hover) { // where a dragged part would land
+        const [c, r] = state.hover;
+        const ok = board.canBuildAt(c, r);
+        if (ok) {
+          ctx.globalAlpha = 0.45;
+          Art.drawPart(ctx, d.part, d.turn, false, c, r, t, false);
+          ctx.globalAlpha = 1;
+        }
+        outline(c, r, ok ? 'rgba(120, 220, 130, 0.95)' : 'rgba(200, 60, 40, 0.85)');
+      } else if (!d && state.mode === 'build' && state.hover) {
+        const p = board.partAt(state.hover[0], state.hover[1]);
+        if (p && !p.fixed) outline(state.hover[0], state.hover[1], 'rgba(255, 245, 210, 0.85)');
+      }
     }
     if (sim) for (const m of sim.marbles) Art.drawMarble(ctx, m, sim.time);
     // the basket goes over the marbles so they drop into it
-    for (const [c, r] of board.cellsOf(TW.TILE.GOAL)) Art.drawTile(ctx, TW.TILE.GOAL, c, r, t);
+    const goals = board.cellsOf(TW.TILE.GOAL);
+    for (const [c, r] of goals) Art.drawTile(ctx, TW.TILE.GOAL, c, r, t);
+    if (attempt && goals.length) Art.drawCaught(ctx, goals[0][0], goals[0][1], attempt.scored);
     for (const p of state.particles) {
       ctx.globalAlpha = Math.min(1, p.life * 2);
       ctx.fillStyle = p.color;
       ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
     }
     ctx.globalAlpha = 1;
+  }
+
+  function outline(c, r, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 0.8;
+    ctx.setLineDash([2, 1.5]);
+    ctx.strokeRect(c * TW.CELL + 0.6, r * TW.CELL + 0.6, TW.CELL - 1.2, TW.CELL - 1.2);
+    ctx.setLineDash([]);
   }
 
   function resize() {
@@ -540,42 +616,39 @@
 
   // ------------------------------------------------------------------ input
 
-  function cellAt(evt) {
-    const rect = el.canvas.getBoundingClientRect();
-    const x = ((evt.clientX - rect.left) / rect.width) * TW.WIDTH;
-    const y = ((evt.clientY - rect.top) / rect.height) * TW.HEIGHT;
-    const c = Math.floor(x / TW.CELL), r = Math.floor(y / TW.CELL);
-    return TW.Board.inBounds(c, r) ? [c, r] : null;
-  }
-
-  el.canvas.addEventListener('pointermove', (e) => { state.hover = cellAt(e); });
-  el.canvas.addEventListener('pointerleave', () => { state.hover = null; });
+  el.canvas.addEventListener('pointermove', (e) => { if (!state.drag) state.hover = cellAtPoint(e.clientX, e.clientY); });
+  el.canvas.addEventListener('pointerleave', () => { if (!state.drag) state.hover = null; });
   el.canvas.addEventListener('pointerdown', (e) => {
     sounds.wake();
-    const cell = cellAt(e);
+    const cell = cellAtPoint(e.clientX, e.clientY);
     state.hover = e.pointerType === 'mouse' ? cell : null;
-    if (!cell) return;
-    if (state.mode === 'result') return;
-    if (state.mode === 'run') { toast('Stop the run to change the contraption.'); return; }
-    clickCell(cell[0], cell[1], e.button === 2);
+    if (!cell || state.mode === 'result') return;
+    if (state.mode === 'rolling') { toast('Wait for the marble to stop, then move parts.'); return; }
+    if (!canEdit()) return;
+    const p = state.board.partAt(cell[0], cell[1]);
+    if (!p) return;
+    if (p.fixed) { sayFixed(); return; }
+    e.preventDefault();
+    if (e.button === 2) { takeBack(cell[0], cell[1]); return; } // right-click is a quick way to put a part back
+    if (e.button !== 0) return;
+    beginPress(e, { part: p.part, turn: p.turn, from: cell });
   });
   el.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   el.canvas.addEventListener('wheel', (e) => {
     if (state.mode !== 'build') return;
     e.preventDefault();
     const step = e.deltaY > 0 ? 1 : -1;
-    const h = state.hover && state.board && state.board.partAt(state.hover[0], state.hover[1]);
-    if (h && !h.fixed) {
-      if (state.board.rotate(state.hover[0], state.hover[1], step)) { sounds.play('turn'); saveLayout(); updatePanel(); }
-    } else {
-      turnSelected(step);
-    }
+    if (state.drag && state.drag.moved) turnDrag(step);
+    else if (state.hover) turnPlaced(state.hover[0], state.hover[1], step);
   }, { passive: false });
+  document.addEventListener('pointermove', pointerMove);
+  document.addEventListener('pointerup', pointerUp);
+  document.addEventListener('pointercancel', () => { cancelDrag(); updatePanel(); });
 
-  el.go.addEventListener('click', () => { sounds.wake(); go(); });
+  el.go.addEventListener('click', () => { sounds.wake(); dropMarble(); });
   el.fast.addEventListener('click', () => { state.fast = !state.fast; sounds.play('click'); updatePanel(); });
+  el.restart.addEventListener('click', () => { sounds.wake(); sounds.play('click'); newAttempt(); });
   el.clear.addEventListener('click', () => { sounds.wake(); clearBoard(); });
-  el.turn.addEventListener('click', () => { sounds.wake(); turnSelected(1); });
   el.levels.addEventListener('click', () => { sounds.wake(); openLevels(); });
   el.help.addEventListener('click', () => { sounds.wake(); openHelp(); });
   el.help2.addEventListener('click', () => { sounds.wake(); openHelp(); });
@@ -613,7 +686,7 @@
       return;
     }
     if (!el.resultOverlay.hidden) {
-      if (k === 'Escape' || k === ' ') { stopRun(true); e.preventDefault(); }
+      if (k === 'Escape') { newAttempt(); e.preventDefault(); }
       return;
     }
     if (!state.board) return;
@@ -624,29 +697,24 @@
         focused.blur(); // so Space doesn't also press it
       }
       e.preventDefault();
-      go();
+      dropMarble();
     } else if (k === 'Escape') {
       e.preventDefault();
-      if (state.mode !== 'build') stopRun(); else openLevels();
+      if (state.drag) { cancelDrag(); updatePanel(); } else openLevels();
     } else if (k === 'f' || k === 'F') {
-      if (state.mode === 'run') { state.fast = !state.fast; updatePanel(); }
+      state.fast = !state.fast;
+      updatePanel();
+    } else if (k === 's' || k === 'S') {
+      if (state.mode === 'build' && state.attempt.dropped > 0) { sounds.play('click'); newAttempt(); }
     } else if (k === 'r' || k === 'R') {
-      if (state.mode !== 'build') return;
-      const h = state.hover && state.board.partAt(state.hover[0], state.hover[1]);
-      if (h && !h.fixed && TW.PART_INFO[h.part].turns > 1) { state.board.rotate(state.hover[0], state.hover[1], 1); sounds.play('turn'); saveLayout(); updatePanel(); }
-      else turnSelected(1);
+      if (state.drag && state.drag.moved) turnDrag(1);
+      else if (state.mode === 'build' && state.hover) turnPlaced(state.hover[0], state.hover[1], 1);
     } else if (k === 'Delete' || k === 'Backspace') {
-      if (state.hover) { e.preventDefault(); clickCell(state.hover[0], state.hover[1], true); }
+      if (canEdit() && state.hover && state.board.partAt(state.hover[0], state.hover[1])) { e.preventDefault(); takeBack(state.hover[0], state.hover[1]); }
     } else if (k === 'c' || k === 'C') {
       clearBoard();
-    } else if (k === 'e' || k === 'E') {
-      selectPart('eraser');
     } else if (k === 'h' || k === 'H' || k === '?') {
       openHelp();
-    } else if (/^[1-9]$/.test(k)) {
-      const tray = state.board.trayParts();
-      const p = tray[parseInt(k, 10) - 1];
-      if (p) selectPart(p);
     }
   });
 
@@ -659,6 +727,6 @@
   openLevels();
   requestAnimationFrame(frame);
 
-  // for the browser smoke test
-  window.TWGame = { state, levels, progress, startLevel, go, clickCell, selectPart, openLevels, finishRun };
+  // for the tests
+  window.TWGame = { state, levels, progress, startLevel, dropMarble, newAttempt, openLevels };
 })();

@@ -83,6 +83,7 @@ function loadPage() {
     addEventListener: (type, fn) => { (document.handlers[type] = document.handlers[type] || []).push(fn); },
     handlers: {},
     activeElement: null,
+    body: new FakeElement('body'),
   };
   const win = {
     document,
@@ -115,7 +116,45 @@ function loadPage() {
       for (const fn of batch) fn(now);
     }
   };
-  return { win, elements, tick, storage, el: (id) => document.getElementById(id), key: (k) => (document.handlers.keydown || []).forEach((fn) => fn({ key: k, preventDefault() {} })) };
+  const fireDoc = (type, evt) => (document.handlers[type] || []).forEach((fn) => fn(Object.assign({ preventDefault() {} }, evt)));
+  // the canvas is 480 px on screen in the fake, so one square is 40 px; x 600 is off the board
+  const sq = (c, r) => ({ clientX: c * 40 + 20, clientY: r * 40 + 20 });
+  const drag = (startEl, from, to) => {
+    startEl.fire('pointerdown', Object.assign({ button: 0, pointerId: 1, pointerType: 'mouse' }, from));
+    fireDoc('pointermove', Object.assign({ pointerId: 1 }, { clientX: (from.clientX + to.clientX) / 2, clientY: (from.clientY + to.clientY) / 2 + 9 }));
+    fireDoc('pointermove', Object.assign({ pointerId: 1 }, to));
+    fireDoc('pointerup', Object.assign({ pointerId: 1 }, to));
+  };
+  const click = (startEl, at, button) => {
+    startEl.fire('pointerdown', Object.assign({ button: button || 0, pointerId: 1, pointerType: 'mouse' }, at));
+    fireDoc('pointerup', Object.assign({ pointerId: 1 }, at));
+  };
+  return {
+    win, elements, tick, storage, sq, drag, click, document,
+    el: (id) => document.getElementById(id),
+    key: (k) => fireDoc('keydown', { key: k }),
+  };
+}
+
+const TRAY = { clientX: 600, clientY: 100 };
+
+function openPuzzle(p, i) {
+  const g = p.win.TWGame;
+  g.levels.slice(0, i).forEach((l) => { if (!g.progress.isSolved(l.name)) g.progress.recordSolve(l.name, 99); });
+  g.startLevel(i);
+  p.el('levelsOverlay').hidden = true;
+  return g;
+}
+
+/** Presses Drop and waits for each marble until the result card shows. */
+function dropAll(p, seconds) {
+  const g = p.win.TWGame;
+  let guard = 0;
+  while (p.el('resultOverlay').hidden && guard++ < 20) {
+    p.el('btnGo').fire('click');
+    p.tick(seconds || 6);
+  }
+  return g;
 }
 
 describe('page', () => {
@@ -128,73 +167,186 @@ describe('page', () => {
     assert.ok(p.el('board').getContext().calls > 100, 'title demo draws');
   });
 
-  it('first_puzzle_built_by_clicking_and_dropped_is_solved', () => {
+  it('tray_has_no_eraser_and_part_dragged_onto_the_board_is_placed', () => {
     const p = loadPage();
     p.tick(0.1);
     p.el('levelGrid').children[0].fire('click');
-    assert.equal(p.el('levelsOverlay').hidden, true);
-    // tray: slant then eraser
     const tray = p.el('tray').children;
-    assert.equal(tray.length, 2);
-    assert.equal(p.win.TWGame.state.selected, 'slant');
-    // the canvas is 480 px on screen in the fake, so one square is 40 px
-    p.el('board').fire('pointerdown', { clientX: 3 * 40 + 20, clientY: 9 * 40 + 20, button: 0, pointerType: 'mouse' });
+    assert.deepEqual(tray.map((b) => b.dataset.part), ['slant']);
+    p.drag(tray[0], TRAY, p.sq(3, 9));
     assert.equal(p.win.TWGame.state.board.describe(), '3,9,S0');
-    p.el('btnGo').fire('click');
-    p.tick(12);
-    assert.equal(p.el('resultOverlay').hidden, false);
-    assert.equal(p.el('resultTitle').textContent, 'Solved!');
-    assert.match(p.storage['tumblewright-web-v1'], /First Tumble/);
+    assert.equal(p.el('dragGhost').hidden, true);
+    assert.equal(p.document.body.classList.contains('dragging'), false);
+  });
+
+  it('placed_part_dragged_to_another_square_moves_there', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    p.drag(p.el('tray').children[0], TRAY, p.sq(5, 5));
+    p.drag(p.el('board'), p.sq(5, 5), p.sq(3, 9));
+    assert.equal(p.win.TWGame.state.board.describe(), '3,9,S0');
+  });
+
+  it('placed_part_dragged_off_the_board_goes_back_to_the_tray', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    p.drag(p.el('tray').children[0], TRAY, p.sq(5, 5));
+    assert.equal(p.win.TWGame.state.board.leftOf('slant'), 2);
+    p.drag(p.el('board'), p.sq(5, 5), TRAY);
+    assert.equal(p.win.TWGame.state.board.describe(), '');
+    assert.equal(p.win.TWGame.state.board.leftOf('slant'), 3);
+  });
+
+  it('placed_part_dropped_on_a_blocked_square_returns_where_it_was', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    const g = p.win.TWGame;
+    p.drag(p.el('tray').children[0], TRAY, p.sq(5, 5));
+    const hopper = g.state.board.cellsOf(p.win.TW.TILE.HOPPER)[0];
+    p.drag(p.el('board'), p.sq(5, 5), p.sq(hopper[0], hopper[1]));
+    assert.equal(g.state.board.describe(), '5,5,S0');
+  });
+
+  it('part_with_none_left_in_the_tray_does_not_drag', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    for (const c of [1, 3, 5]) p.drag(p.el('tray').children[0], TRAY, p.sq(c, 5));
+    p.drag(p.el('tray').children[0], TRAY, p.sq(3, 9));
+    assert.equal(p.win.TWGame.state.board.partsUsed(), 3);
+    assert.equal(p.win.TWGame.state.board.partAt(3, 9), null);
   });
 
   it('placed_part_clicked_turns_and_right_clicked_comes_off', () => {
     const p = loadPage();
     p.tick(0.1);
     p.el('levelGrid').children[0].fire('click');
-    const board = p.el('board');
-    const at = (c, r, button) => board.fire('pointerdown', { clientX: c * 40 + 20, clientY: r * 40 + 20, button, pointerType: 'mouse' });
-    at(5, 5, 0);
-    at(5, 5, 0);
+    p.drag(p.el('tray').children[0], TRAY, p.sq(5, 5));
+    p.click(p.el('board'), p.sq(5, 5));
     assert.equal(p.win.TWGame.state.board.describe(), '5,5,S1');
-    at(5, 5, 2);
+    p.click(p.el('board'), p.sq(5, 5), 2);
     assert.equal(p.win.TWGame.state.board.describe(), '');
   });
 
-  it('selected_tray_part_clicked_again_turns_the_next_placement', () => {
+  it('tray_part_clicked_turns_the_next_one_dragged_out', () => {
     const p = loadPage();
     p.tick(0.1);
     p.el('levelGrid').children[0].fire('click');
-    p.el('tray').children[0].fire('click');
-    p.el('board').fire('pointerdown', { clientX: 60, clientY: 60, button: 0, pointerType: 'mouse' });
+    p.click(p.el('tray').children[0], TRAY);
+    p.drag(p.el('tray').children[0], TRAY, p.sq(1, 1));
     assert.equal(p.win.TWGame.state.board.describe(), '1,1,S1');
   });
 
-  it('every_puzzle_stored_answer_run_in_the_page_is_solved', () => {
+  it('drop_pressed_once_drops_exactly_one_marble', () => {
     const p = loadPage();
-    const g = p.win.TWGame;
     p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    const g = p.win.TWGame;
+    assert.equal(g.state.attempt.total, 3);
+    p.drag(p.el('tray').children[0], TRAY, p.sq(3, 9));
+    p.el('btnGo').fire('click');
+    p.el('btnGo').fire('click'); // pressed again while it rolls: ignored
+    assert.equal(g.state.mode, 'rolling');
+    assert.equal(g.state.attempt.dropped, 1);
+    p.tick(8);
+    assert.equal(g.state.mode, 'build');
+    assert.equal(g.state.attempt.left, 2);
+    assert.equal(p.el('resultOverlay').hidden, true);
+  });
+
+  it('board_locked_while_a_marble_rolls', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    p.el('btnGo').fire('click');
+    p.drag(p.el('tray').children[0], TRAY, p.sq(3, 9));
+    assert.equal(p.win.TWGame.state.board.describe(), '');
+  });
+
+  it('marble_missed_then_part_added_between_drops_solves_the_puzzle', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    const g = p.win.TWGame;
+    g.levels[0].need = 2; // so one miss still leaves a way to win
+    g.newAttempt();
+    p.el('btnGo').fire('click');
+    p.tick(8);
+    assert.equal(g.state.attempt.scored, 0);
+    p.drag(p.el('tray').children[0], TRAY, p.sq(3, 9));
+    p.key(' ');
+    p.tick(8);
+    assert.equal(g.state.attempt.scored, 1);
+    p.key(' ');
+    p.tick(8);
+    assert.equal(p.el('resultTitle').textContent, 'Solved!');
+  });
+
+  it('first_puzzle_built_by_dragging_and_dropped_marble_by_marble_is_solved', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    p.drag(p.el('tray').children[0], TRAY, p.sq(3, 9));
+    dropAll(p, 8);
+    assert.equal(p.el('resultTitle').textContent, 'Solved!');
+    assert.match(p.storage['tumblewright-web-v1'], /First Tumble/);
+  });
+
+  it('every_puzzle_stored_answer_dropped_marble_by_marble_in_the_page_is_solved', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    const g = p.win.TWGame;
     for (let i = 0; i < g.levels.length; i++) {
-      g.levels.slice(0, i).forEach((l) => { if (!g.progress.isSolved(l.name)) g.progress.recordSolve(l.name, 99); });
-      g.startLevel(i);
+      openPuzzle(p, i);
       g.state.board.clear();
       g.state.board.apply(g.levels[i].solution);
-      g.go();
       g.state.fast = true;
-      p.tick(25);
+      dropAll(p, 8);
       assert.equal(p.el('resultTitle').textContent, 'Solved!', g.levels[i].name);
     }
   });
 
-  it('empty_board_dropped_shows_not_quite_and_goes_back_to_building', () => {
+  it('empty_board_dropped_until_out_of_marbles_shows_try_again', () => {
     const p = loadPage();
     p.tick(0.1);
     p.el('levelGrid').children[1].fire('click');
-    p.key(' ');
-    p.tick(15);
-    assert.equal(p.el('resultTitle').textContent, 'Not quite');
+    const g = p.win.TWGame;
+    g.state.fast = true;
+    dropAll(p, 8);
+    assert.match(p.el('resultTitle').textContent, /marbles/);
+    assert.notEqual(p.el('resultTitle').textContent, 'Solved!');
     p.el('resultButtons').children[0].fire('click');
-    assert.equal(p.win.TWGame.state.mode, 'build');
+    assert.equal(g.state.mode, 'build');
+    assert.equal(g.state.attempt.dropped, 0);
     assert.equal(p.el('resultOverlay').hidden, true);
+  });
+
+  it('start_over_brings_the_marbles_back_and_keeps_the_parts', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    const g = p.win.TWGame;
+    p.drag(p.el('tray').children[0], TRAY, p.sq(5, 5));
+    p.el('btnGo').fire('click');
+    p.tick(8);
+    assert.equal(g.state.attempt.dropped, 1);
+    p.el('btnRestart').fire('click');
+    assert.equal(g.state.attempt.dropped, 0);
+    assert.equal(g.state.board.describe(), '5,5,S0');
+  });
+
+  it('marble_missed_when_every_marble_is_needed_ends_the_try_at_once', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    p.el('btnGo').fire('click');
+    p.tick(8);
+    assert.equal(p.el('resultTitle').textContent, 'Not enough marbles left');
+    p.el('resultButtons').children[0].fire('click');
+    assert.equal(p.win.TWGame.state.attempt.left, 3);
   });
 
   it('help_opened_lists_all_seven_parts', () => {

@@ -2,7 +2,7 @@
 
 A marble contraption puzzle that runs in your web browser.
 
-Marbles drop from brass hoppers at the top of a workshop pegboard. Before you let them go, you build a contraption out of slants, belts, springs, funnels and more, so that enough marbles land in the green basket. The basket, the walls, the grinders and the grey steel parts are fixed; everything in your tray is yours to place.
+Marbles drop from brass hoppers at the top of a workshop pegboard, one at a time. You build a contraption out of slants, belts, springs, funnels and more so that the marbles land in the green basket, and you can change it between marbles. The basket, the walls, the grinders and the grey steel parts are fixed; everything in your tray is yours to place.
 
 It's a plain static web site: no server, no build step and no downloads. Everything, the art and the sounds included, is drawn and made by the code itself.
 
@@ -17,27 +17,30 @@ Your solved puzzles, your best part counts and the last layout on each puzzle ar
 ## How to play
 
 1. Pick a puzzle. The first three are open; each one you solve opens another.
-2. Click a part in the tray, then click an empty square on the board to put it there.
-3. Press **Drop marbles**. If enough marbles reach the basket, the puzzle is solved.
-4. If not, press **Back to building**, change the contraption, and try again.
+2. Drag a part from the tray onto an empty square on the board.
+3. Press **Drop a marble**. Each press drops one marble, from the hopper with the pulsing ring. Every puzzle has at least 3 marbles.
+4. While the next marble waits, move parts around: drag a part to another square, or drag it off the board to put it back in the tray.
+5. When enough marbles are in the basket, the puzzle is solved. If too many are lost to make it, press **Try again**: the marbles come back and your contraption stays.
 
-Solve a puzzle with no more parts than its par to earn three stars.
+Solve a puzzle with no more parts than its par to earn three stars. The count is the most parts you had on the board when any marble dropped.
 
 ### Controls
 
-| Do this | With the mouse | With the keyboard |
+| Do this | With the mouse or a finger | With the keyboard |
 | --- | --- | --- |
-| Pick a part | Click it in the tray | `1` to `8` |
-| Place it | Click an empty square | |
-| Turn the part you're about to place | **Turn ↻**, or click the picked part again, or the mouse wheel | `R` |
-| Turn a part already on the board | Click it (or the wheel over it) | `R` while pointing at it |
-| Take a part off | Right-click it, or pick the eraser and click it | `Delete` while pointing at it, `E` for the eraser |
-| Drop the marbles / stop the run | **Drop marbles** | `Space` |
-| Run four times as fast | **Fast ×4** | `F` |
+| Put a part on the board | Drag it from the tray to an empty square | |
+| Move a part | Drag it to another square | |
+| Put a part back in the tray | Drag it off the board (or right-click it) | `Delete` while pointing at it |
+| Turn a part on the board | Click or tap it (or the mouse wheel over it) | `R` while pointing at it |
+| Turn the next part from the tray | Click or tap it in the tray | |
+| Turn a part while dragging it | Mouse wheel | `R` |
+| Drop one marble | **Drop a marble** | `Space` |
+| Speed up the rolling marble | **Fast ×4** | `F` |
+| Get all the marbles back and start again | **Start over** | `S` |
 | Clear the board | **Clear** (press twice) | `C` (twice) |
 | Back to the puzzle list | **Puzzles** | `Esc` |
 
-On a phone or tablet, tap instead of click and use the eraser to take parts off.
+Parts can't be moved while a marble is rolling. A part dropped on a square that's taken or hatched goes back where it came from.
 
 ### The parts (7)
 
@@ -66,7 +69,7 @@ js/engine.js      parts, board and marble physics (no browser code; also used by
 js/levels.js      the 16 puzzles as text, each with a known answer
 js/art.js         drawing the board, parts and marbles on the canvas
 js/audio.js       sound effects, made with the Web Audio API
-js/game.js        screens, controls and the run loop
+js/game.js        screens, drag and drop, and dropping the marbles
 tests/            tests for Node's built-in test runner
 ```
 
@@ -78,7 +81,7 @@ With [Node.js](https://nodejs.org/) 20 or newer:
 npm test
 ```
 
-The tests play every puzzle's stored answer and check that it solves the puzzle, that it uses no more parts than par, and that no puzzle can be solved with an empty board. They also load the page code into a small stand-in for a browser and play through it.
+The tests drop every puzzle's marbles one at a time on its stored answer and check that it solves the puzzle, that it uses no more parts than par, that every puzzle has at least 3 marbles, and that no puzzle can be solved with an empty board. They also load the page code into a small stand-in for a browser and play through it.
 
 ### Making your own puzzle
 
@@ -97,7 +100,7 @@ map:
 ```
 
 - `parts`: part letter and how many. S slant, L low slant, B belt, C crate, F funnel, J spring, O peg.
-- `marbles`: marbles per hopper, how many must reach the basket, and the par.
+- `marbles`: marbles per hopper (all the hoppers together need at least 3), how many must reach the basket, and the par.
 - `sol`: a known answer as `column,row,letter and facing`, counted from 0 at the top left. Facing 0 is down-right, runs right or straight up; 1 is down-left, runs left or kicks right; 2 is a spring that kicks left.
 - Map squares: `.` empty, `:` no building, `#` wall, `H` hopper, `G` basket, `X` grinder. Fixed steel parts: `\` `/` slants, `r` `l` low slants, `>` `<` belts, `C` crate, `V` funnel, `o` peg, `^` `K` `k` springs.
 

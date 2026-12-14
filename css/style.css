@@ -142,10 +142,21 @@ button.on { background: #7a5a2e; border-color: var(--gold); }
 .slot .slot-left { font-weight: bold; color: var(--gold); min-width: 2.4em; text-align: right; }
 .slot.selected { background: #7a5a2e; border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
 .slot.empty .slot-left { color: var(--dim); }
-.slot.eraser canvas { background: #c99a8a; }
+.slot { touch-action: none; cursor: grab; user-select: none; }
+.slot:disabled { cursor: default; }
+.slot .slot-facing { display: block; font-size: 0.78rem; color: var(--dim); }
 
-.facing-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-.facing-name { flex: 1; font-weight: bold; }
+.drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 20;
+  opacity: 0.85;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.45));
+}
+.drag-ghost[hidden] { display: none; }
+body.dragging, body.dragging * { cursor: grabbing !important; }
 
 .controls { display: flex; flex-direction: column; gap: 8px; }
 .controls .go { font-size: 1.15rem; padding: 12px; }

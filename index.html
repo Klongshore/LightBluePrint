@@ -36,22 +36,18 @@
       </div>
 
       <div class="card tray-card">
-        <div class="card-title">Parts <span class="muted">click a part, then a square</span></div>
+        <div class="card-title">Parts <span class="muted">drag one onto the board</span></div>
         <div class="tray" id="tray"></div>
-        <div class="facing-row">
-          <span class="muted">Facing:</span>
-          <span id="facingName" class="facing-name"></span>
-          <button class="small" id="btnTurn" title="Turn the part you're placing (R or mouse wheel)">Turn ↻</button>
-        </div>
       </div>
 
       <div class="card controls">
-        <button class="go" id="btnGo" title="Drop the marbles (Space)">Drop marbles</button>
+        <button class="go" id="btnGo" title="Drop one marble (Space)">Drop a marble</button>
         <div class="control-row">
-          <button id="btnFast" title="Speed up the run (F)">Fast ×4</button>
-          <button id="btnClear" title="Take every part off the board (C)">Clear</button>
+          <button id="btnFast" title="Speed up the rolling marble (F)">Fast ×4</button>
+          <button id="btnRestart" title="Get all the marbles back and start the puzzle again (S)">Start over</button>
+          <button id="btnClear" title="Put every part back in the tray (C)">Clear</button>
         </div>
-        <p class="tips muted">Click a placed part to turn it. Right-click, or use the eraser, to take it off.</p>
+        <p class="tips muted">Drag parts from the tray onto the board. Drag a placed part to move it, or drag it off the board to put it back. Click a part to turn it. Between marbles you can change anything.</p>
       </div>
     </aside>
   </main>
@@ -76,15 +72,15 @@
   <div class="overlay" id="helpOverlay" hidden>
     <div class="sheet help-sheet">
       <h2>How to play</h2>
-      <p>Each puzzle drops marbles from the brass hoppers at the top. Before you drop them, build a contraption from the parts in your tray so enough marbles land in the green basket. The walls, grinders and grey steel parts are fixed and can't be moved.</p>
+      <p>Each puzzle has a few marbles waiting in the brass hoppers at the top. Build a contraption from the parts in your tray, then drop the marbles one at a time and get enough of them into the green basket. Between marbles you can move, turn and swap parts as much as you like. The walls, grinders and grey steel parts are fixed and can't be moved.</p>
       <div class="help-parts" id="helpParts"></div>
       <h3>Controls</h3>
       <ul class="keys">
-        <li><b>Click a part</b> in the tray, then click an empty square to put it there.</li>
-        <li><b>Click a placed part</b> to turn it. <b>Right-click</b> it, or pick the eraser, to take it off.</li>
-        <li><b>R</b> or the <b>mouse wheel</b> turns the part you're about to place.</li>
-        <li><b>Space</b> drops the marbles, or stops a run. <b>F</b> runs it four times as fast.</li>
-        <li><b>1</b> to <b>8</b> pick parts, <b>E</b> picks the eraser, <b>C</b> clears the board, <b>Esc</b> goes back.</li>
+        <li><b>Drag a part</b> from the tray onto an empty square to place it.</li>
+        <li><b>Drag a placed part</b> to another square to move it, or off the board to put it back in the tray.</li>
+        <li><b>Click a part</b>, on the board or in the tray, to turn it. While dragging, <b>R</b> or the <b>mouse wheel</b> turns it too.</li>
+        <li><b>Space</b> or <b>Drop a marble</b> lets one marble fall from the next hopper. <b>F</b> makes it roll four times as fast.</li>
+        <li><b>S</b> starts the puzzle over with all its marbles, <b>C</b> clears the board, <b>Esc</b> goes back.</li>
       </ul>
       <p>Hatched squares can't be built on. Grinders break any marble that touches them. Solve a puzzle with no more parts than its par to earn all three stars.</p>
       <div class="sheet-foot"><button id="btnHelpClose">Got it</button></div>
@@ -100,6 +96,8 @@
       <div class="sheet-foot" id="resultButtons"></div>
     </div>
   </div>
+
+  <canvas class="drag-ghost" id="dragGhost" hidden></canvas>
 
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>

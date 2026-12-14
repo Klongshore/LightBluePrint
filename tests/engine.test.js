@@ -133,31 +133,39 @@ describe('board', () => {
 });
 
 describe('marble run', () => {
-  it('no_parts_marbles_fall_into_the_grinders', () => {
-    const sim = TW.play(level(), '');
+  const runOne = (layout, drop) => {
+    const board = new TW.Board(level());
+    board.apply(layout);
+    const sim = new TW.Sim(board, drop);
+    sim.runToEnd(60);
+    return sim;
+  };
+
+  it('no_parts_marble_falls_into_the_grinders', () => {
+    const sim = runOne('');
     assert.equal(sim.finished, true);
     assert.equal(sim.scored, 0);
     assert.ok(sim.marbles.every((m) => m.reason === 'ground'));
   });
 
+  it('one_drop_released_holds_exactly_one_marble', () => {
+    const sim = runOne('');
+    assert.equal(sim.total, 1);
+    assert.equal(sim.marbles.length, 1);
+  });
+
   it('same_layout_played_twice_ends_the_same_way', () => {
-    const a = TW.play(level(), '1,2,S0 4,6,S0');
-    const b = TW.play(level(), '1,2,S0 4,6,S0');
+    const a = runOne('1,2,S0 4,6,S0');
+    const b = runOne('1,2,S0 4,6,S0');
     assert.deepEqual(a.marbles.map((m) => [m.x, m.y, m.state]), b.marbles.map((m) => [m.x, m.y, m.state]));
   });
 
-  it('marbles_released_two_per_hopper_spaced_in_time', () => {
-    const board = new TW.Board(level());
-    const sim = new TW.Sim(board);
-    while (sim.released < 1) sim.step();
-    const first = sim.time;
-    while (sim.released < 2) sim.step();
-    assert.ok(sim.time - first > 0.8);
-    assert.equal(sim.total, 2);
-  });
-
   it('marble_dropped_on_crate_stops_and_counts_as_stuck', () => {
-    const sim = TW.play(TW.parseLevels(TEXT.replace('S2 B1 J1', 'C1').replace('marbles: 2 need 2', 'marbles: 1 need 1'))[0], '1,5,C0');
+    const l = TW.parseLevels(TEXT.replace('S2 B1 J1', 'C1'))[0];
+    const board = new TW.Board(l);
+    board.apply('1,5,C0');
+    const sim = new TW.Sim(board);
+    sim.runToEnd(60);
     assert.ok(sim.marbles.some((m) => m.reason === 'stuck'));
   });
 
@@ -180,11 +188,76 @@ describe('marble run', () => {
     while (sim.time < 2 && !rose) { sim.step(); if (sim.marbles[0] && sim.marbles[0].vy < -200) rose = true; }
     assert.ok(rose);
   });
+});
 
-  it('too_many_lost_run_is_hopeless', () => {
-    const sim = TW.play(level(), '');
-    assert.equal(sim.hopeless, true);
-    assert.equal(sim.won, false);
+describe('attempt', () => {
+  const twoHoppers = () => TW.parseLevels(TEXT.replace('.H..........', '.H.......H..').replace('marbles: 2 need 2', 'marbles: 2 need 1'))[0];
+
+  it('new_attempt_counts_marbles_per_hopper', () => {
+    const at = new TW.Attempt(twoHoppers(), 2);
+    assert.equal(at.total, 4);
+    assert.equal(at.left, 4);
+    assert.equal(at.over, false);
+  });
+
+  it('each_drop_takes_one_marble_and_turns_through_the_hoppers', () => {
+    const l = twoHoppers();
+    const at = new TW.Attempt(l, 2);
+    const board = new TW.Board(l);
+    const first = at.drop(board);
+    const second = at.drop(board);
+    const third = at.drop(board);
+    assert.equal(at.dropped, 3);
+    assert.equal(at.left, 1);
+    assert.equal(first.total, 1);
+    while (!first.released) first.step();
+    while (!second.released) second.step();
+    while (!third.released) third.step();
+    assert.ok(first.marbles[0].x < 60 && second.marbles[0].x > 160 && third.marbles[0].x < 60);
+  });
+
+  it('marbles_lost_beyond_what_can_be_made_up_is_hopeless', () => {
+    const l = level(); // 2 marbles, both needed
+    const at = new TW.Attempt(l, 1);
+    const board = new TW.Board(l);
+    const sim = at.drop(board);
+    sim.runToEnd(60);
+    at.record(sim);
+    assert.equal(at.hopeless, true);
+    assert.equal(at.over, true);
+    assert.equal(at.drop(board), null);
+  });
+
+  it('enough_marbles_in_the_basket_is_won', () => {
+    const at = new TW.Attempt(level(), 1);
+    at.record({ scored: 1, lost: 0 });
+    assert.equal(at.won, false);
+    at.record({ scored: 1, lost: 0 });
+    assert.equal(at.won, true);
+    assert.equal(at.over, true);
+  });
+
+  it('parts_counted_at_each_drop_keeps_the_most_used', () => {
+    const l = TW.parseLevels(TEXT.replace('marbles: 2 need 2', 'marbles: 3 need 1'))[0];
+    const at = new TW.Attempt(l, 1);
+    const board = new TW.Board(l);
+    board.apply('1,2,S0 4,6,S0');
+    at.drop(board);
+    board.clear();
+    at.drop(board);
+    assert.equal(at.mostParts, 2);
+  });
+
+  it('play_with_a_layout_for_each_drop_moves_parts_between_drops', () => {
+    const l = TW.parseLevels(TEXT.replace('marbles: 2 need 2', 'marbles: 3 need 1'))[0];
+    const missed = TW.play(l, ['', '', '']);
+    assert.equal(missed.scored, 0);
+    assert.equal(missed.dropped, 3);
+    const fixed = TW.play(l, ['', '1,3,S0 4,7,S0']);
+    assert.equal(fixed.lost, 1);
+    assert.equal(fixed.scored, 1);
+    assert.equal(fixed.dropped, 2);
+    assert.equal(fixed.won, true);
   });
 });
 
