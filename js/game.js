@@ -119,10 +119,6 @@
     state.index = i;
     state.board = new TW.Board(lv);
     state.demo = null;
-    const saved = progress.layouts[lv.name];
-    if (saved) {
-      try { state.board.apply(saved); } catch (e) { state.board.clear(); }
-    }
     state.facing = {};
     el.levelTitle.textContent = `Puzzle ${i + 1}: ${lv.name}`;
     el.hint.textContent = lv.hint;
@@ -130,9 +126,11 @@
     newAttempt();
   }
 
-  /** Every marble goes back in the hoppers. The contraption stays as it is. */
+  /** Every marble goes back in the hoppers and every movable part goes back in the tray. */
   function newAttempt() {
     cancelDrag();
+    state.board.clear();
+    state.clearArmed = 0;
     state.attempt = new TW.Attempt(levels[state.index], state.board.cellsOf(TW.TILE.HOPPER).length);
     state.sim = null;
     state.mode = 'build';
@@ -189,16 +187,16 @@
     const board = state.board;
     const at = state.attempt;
     if (!board || !at) return;
-    el.goalLine.textContent = lv.need >= at.total
-      ? `Get all ${at.total} marbles into the basket.`
+    el.goalLine.textContent = lv.need === 1
+      ? `Get one marble into the basket. You have ${at.total} marbles to try with.`
       : `Get ${lv.need} of the ${at.total} marbles into the basket.`;
     const best = progress.isSolved(lv.name) ? `, best ${progress.best[lv.name]}` : '';
-    el.counter.textContent = `Marbles left: ${at.left}  ·  in the basket: ${at.scored} of ${lv.need}  ·  parts: ${board.partsUsed()} (par ${lv.par}${best})`;
+    el.counter.textContent = `Marbles left: ${at.left}  ·  parts: ${board.partsUsed()} (par ${lv.par}${best})`;
     el.go.textContent = state.mode === 'rolling' ? 'Rolling…' : at.left === 1 ? 'Drop the last marble' : 'Drop a marble';
     el.go.classList.toggle('running', state.mode === 'rolling');
     el.go.disabled = state.mode !== 'build' || at.over;
     el.fast.classList.toggle('on', state.fast);
-    el.restart.disabled = state.mode === 'rolling' || at.dropped === 0;
+    el.restart.disabled = state.mode === 'rolling' || (at.dropped === 0 && board.partsUsed() === 0);
     el.clear.disabled = state.mode !== 'build' || board.partsUsed() === 0;
     el.clear.textContent = state.clearArmed > 0 ? 'Sure? Clear all' : 'Clear';
     refreshTray();
@@ -211,11 +209,9 @@
     toast.timer = setTimeout(() => el.toast.classList.remove('show'), 1900);
   }
 
+  /** Called after any change to the parts on the board. Layouts are not saved: each game starts on a clear board. */
   function saveLayout() {
-    if (!state.board) return;
-    progress.layouts[levels[state.index].name] = state.board.describe();
     state.clearArmed = 0;
-    saveProgress();
   }
 
   function clearBoard() {
@@ -472,7 +468,8 @@
       const st = TW.stars(used, lv.par);
       el.resultTitle.textContent = 'Solved!';
       el.resultStars.innerHTML = '★'.repeat(st) + '<span class="off">' + '★'.repeat(3 - st) + '</span>';
-      let text = `${at.scored} marble${at.scored === 1 ? '' : 's'} in the basket, using ${used} part${used === 1 ? '' : 's'} (par ${lv.par}).`;
+      const tries = at.dropped === 1 ? 'on the first marble' : `on marble ${at.dropped} of ${at.total}`;
+      let text = `In the basket ${tries}, using ${used} part${used === 1 ? '' : 's'} (par ${lv.par}).`;
       if (wasSolved && newBest) text += ' That beats your best.';
       if (used > lv.par) text += ` It can be done with ${lv.par}.`;
       el.resultText.textContent = text;
@@ -480,7 +477,7 @@
       const nextBtn = add(hasNext ? 'Next puzzle' : 'All puzzles', () => {
         if (hasNext && progress.isOpen(levels, state.index + 1)) startLevel(state.index + 1); else openLevels();
       }, 'primary');
-      add('Keep tinkering', newAttempt);
+      add('Play it again', newAttempt);
       add('Puzzles', openLevels);
       el.resultOverlay.hidden = false;
       nextBtn.focus();
@@ -488,8 +485,9 @@
       sounds.play('fail');
       el.resultTitle.textContent = at.left > 0 ? 'Not enough marbles left' : 'Out of marbles';
       el.resultStars.innerHTML = '';
-      el.resultText.textContent = `${at.scored} of the ${lv.need} needed made it into the basket` +
-        (at.left > 0 ? `, and the ${at.left} left can't make up the rest.` : '.') + ' Change the contraption and try again.';
+      el.resultText.textContent = lv.need === 1
+        ? `None of the ${at.total} marbles made it into the basket. Try again with a fresh board.`
+        : `${at.scored} of the ${lv.need} needed made it into the basket. Try again with a fresh board.`;
       const again = add('Try again', newAttempt, 'primary');
       add('Puzzles', openLevels);
       el.resultOverlay.hidden = false;
@@ -664,7 +662,6 @@
   el.reset.addEventListener('click', () => {
     if (!window.confirm('Forget every solved puzzle and saved layout?')) return;
     progress.best = {};
-    progress.layouts = {};
     saveProgress();
     openLevels();
   });
@@ -705,7 +702,7 @@
       state.fast = !state.fast;
       updatePanel();
     } else if (k === 's' || k === 'S') {
-      if (state.mode === 'build' && state.attempt.dropped > 0) { sounds.play('click'); newAttempt(); }
+      if (state.mode === 'build') { sounds.play('click'); newAttempt(); }
     } else if (k === 'r' || k === 'R') {
       if (state.drag && state.drag.moved) turnDrag(1);
       else if (state.mode === 'build' && state.hover) turnPlaced(state.hover[0], state.hover[1], 1);

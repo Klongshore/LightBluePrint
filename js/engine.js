@@ -590,7 +590,6 @@
     constructor(data) {
       const d = data || {};
       this.best = Object.assign({}, d.best || {}); // level name -> fewest parts used
-      this.layouts = Object.assign({}, d.layouts || {}); // level name -> last layout
       this.sound = d.sound !== false;
       this.music = d.music !== false;
     }
@@ -611,7 +610,7 @@
       return true;
     }
 
-    toJSON() { return { best: this.best, layouts: this.layouts, sound: this.sound, music: this.music }; }
+    toJSON() { return { best: this.best, sound: this.sound, music: this.music }; }
   }
 
   /** Stars for a solve: 3 at or under par, 2 within two of par, otherwise 1. */

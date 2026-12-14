@@ -15,7 +15,7 @@
 == First Tumble
 hint: Put slants under the hopper so the marbles roll over to the basket.
 parts: S3
-marbles: 3 need 3 par 1
+marbles: 3 need 1 par 1
 sol: 3,9,S0
 map:
 ...H........
@@ -33,7 +33,7 @@ map:
 == Catch Them
 hint: A funnel catches marbles anywhere in its cell and drops them straight down the middle.
 parts: F1
-marbles: 3 need 3 par 1
+marbles: 3 need 1 par 1
 sol: 10,10,F0
 map:
 .....H......
@@ -51,7 +51,7 @@ map:
 == Belt Ride
 hint: Belts carry marbles along the top. Click a placed part to turn it around.
 parts: B4
-marbles: 3 need 3 par 2
+marbles: 3 need 1 par 2
 sol: 2,2,B0 3,2,B0
 map:
 ..H.........
@@ -69,7 +69,7 @@ XXXXXX#...G.
 == Bounce House
 hint: A spring throws marbles back up. Turn it to kick them sideways.
 parts: J1 S2
-marbles: 3 need 3 par 1
+marbles: 3 need 1 par 1
 sol: 1,10,J1
 map:
 .H..........
@@ -87,7 +87,7 @@ map:
 == Detour
 hint: The grinder is right under the hopper. Get out of the shaft early and come back in at the bottom.
 parts: S2 L2 B2
-marbles: 3 need 3 par 2
+marbles: 3 need 1 par 2
 sol: 1,1,S0 6,6,S1
 map:
 .H..........
@@ -105,7 +105,7 @@ map:
 == Wrong Way
 hint: That belt runs the wrong way, and fixed parts can't be turned. Work around it.
 parts: S2 J1 C1 L1
-marbles: 3 need 3 par 1
+marbles: 3 need 1 par 1
 sol: 1,9,J1
 map:
 ........H...
@@ -123,7 +123,7 @@ map:
 == Over the Wall
 hint: Springs can throw a marble high enough to land on a belt.
 parts: J2 B3 S2
-marbles: 3 need 3 par 2
+marbles: 3 need 1 par 2
 sol: 1,3,J1 8,4,J1
 map:
 .H....:.....
@@ -141,7 +141,7 @@ map:
 == Two Chutes
 hint: Two hoppers, one basket. Bring both streams together.
 parts: S3 L2 F1 B3
-marbles: 2 need 4 par 3
+marbles: 2 need 1 par 3
 sol: 1,1,S0 10,1,S1 5,10,S0
 map:
 .H........H.
@@ -159,7 +159,7 @@ XXXXXXGXXXXX
 == Peg Rain
 hint: The pegs scatter marbles all over the bin. Sweep them to the middle.
 parts: B6 C2 L2
-marbles: 4 need 4 par 6
+marbles: 4 need 1 par 6
 sol: 2,10,B0 3,10,B0 4,10,B0 6,10,B1 7,10,B1 8,10,B1
 map:
 .....H......
@@ -177,7 +177,7 @@ XXXXXGXXXXXX
 == Long Way Round
 hint: The straight drop is full of grinders. Take the scenic route.
 parts: S3 L3 B4 J2 F1 C2
-marbles: 3 need 3 par 3
+marbles: 3 need 1 par 3
 sol: 5,2,S0 7,10,B1 8,6,S1
 map:
 .....H......
@@ -195,7 +195,7 @@ XXXXXGXXXXXX
 == Uphill
 hint: The basket sits up on a shelf. Drop low first, then throw the marbles up.
 parts: J2 B3 S2 C2
-marbles: 3 need 3 par 3
+marbles: 3 need 1 par 3
 sol: 1,2,S0 4,7,J1 9,5,J2
 map:
 .H.....#....
@@ -213,7 +213,7 @@ XXXXXXXXXXXX
 == Crossing Paths
 hint: Two hoppers and one basket, with a wall standing right on top of it.
 parts: S3 L2 B4 C1
-marbles: 2 need 4 par 4
+marbles: 2 need 1 par 4
 sol: 0,2,S0 4,10,B0 11,2,S1 7,10,L1
 map:
 H..........H
@@ -231,7 +231,7 @@ XXXXXGXXXXXX
 == Up on the Shelf
 hint: The basket sits on a shelf across the room, and a straight drop only finds the grinders.
 parts: S2 B4 J1 L1
-marbles: 3 need 3 par 2
+marbles: 3 need 1 par 2
 sol: 0,4,J1 7,3,S0
 map:
 H...........
@@ -249,7 +249,7 @@ XXXXXXXXXXXX
 == Three Spouts
 hint: Three hoppers and one basket. Gather the marbles toward the middle.
 parts: S4 L2 F2 B2
-marbles: 2 need 5 par 3
+marbles: 2 need 1 par 3
 sol: 4,9,S0 0,3,S0 8,5,S1
 map:
 H...H...H...
@@ -267,7 +267,7 @@ XXXXXXGXXXXX
 == Ping Pong
 hint: The basket is high on the left wall. Bounce the marbles up to it.
 parts: J3 S2 B2 C1
-marbles: 3 need 3 par 2
+marbles: 3 need 1 par 2
 sol: 9,3,J2 1,3,B0
 map:
 .........H..
@@ -285,7 +285,7 @@ G...........
 == Grand Contraption
 hint: Everything you've learned, all at once. Take your time.
 parts: S3 L2 B4 J2 F1 C1
-marbles: 3 need 3 par 6
+marbles: 3 need 1 par 6
 sol: 0,1,S0 8,3,S1 7,9,B1 6,9,B1 5,9,B1 3,10,F0
 map:
 H..........:

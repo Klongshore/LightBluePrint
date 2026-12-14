@@ -66,10 +66,10 @@ class FakeElement {
   focus() {}
 }
 
-function loadPage() {
+function loadPage(saved) {
   const elements = {};
   const frames = [];
-  const storage = {};
+  const storage = saved || {};
   const document = {
     getElementById: (id) => {
       if (!elements[id]) {
@@ -246,7 +246,6 @@ describe('page', () => {
     p.el('levelGrid').children[0].fire('click');
     const g = p.win.TWGame;
     assert.equal(g.state.attempt.total, 3);
-    p.drag(p.el('tray').children[0], TRAY, p.sq(3, 9));
     p.el('btnGo').fire('click');
     p.el('btnGo').fire('click'); // pressed again while it rolls: ignored
     assert.equal(g.state.mode, 'rolling');
@@ -271,18 +270,14 @@ describe('page', () => {
     p.tick(0.1);
     p.el('levelGrid').children[0].fire('click');
     const g = p.win.TWGame;
-    g.levels[0].need = 2; // so one miss still leaves a way to win
-    g.newAttempt();
     p.el('btnGo').fire('click');
     p.tick(8);
     assert.equal(g.state.attempt.scored, 0);
     p.drag(p.el('tray').children[0], TRAY, p.sq(3, 9));
     p.key(' ');
     p.tick(8);
-    assert.equal(g.state.attempt.scored, 1);
-    p.key(' ');
-    p.tick(8);
     assert.equal(p.el('resultTitle').textContent, 'Solved!');
+    assert.equal(g.state.attempt.dropped, 2);
   });
 
   it('first_puzzle_built_by_dragging_and_dropped_marble_by_marble_is_solved', () => {
@@ -316,37 +311,83 @@ describe('page', () => {
     const g = p.win.TWGame;
     g.state.fast = true;
     dropAll(p, 8);
-    assert.match(p.el('resultTitle').textContent, /marbles/);
-    assert.notEqual(p.el('resultTitle').textContent, 'Solved!');
+    assert.equal(p.el('resultTitle').textContent, 'Out of marbles');
+    assert.equal(g.state.attempt.left, 0);
     p.el('resultButtons').children[0].fire('click');
     assert.equal(g.state.mode, 'build');
     assert.equal(g.state.attempt.dropped, 0);
     assert.equal(p.el('resultOverlay').hidden, true);
   });
 
-  it('start_over_brings_the_marbles_back_and_keeps_the_parts', () => {
+  it('first_marble_in_the_basket_solves_the_puzzle_at_once', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    p.drag(p.el('tray').children[0], TRAY, p.sq(3, 9));
+    p.el('btnGo').fire('click');
+    p.tick(8);
+    assert.equal(p.el('resultTitle').textContent, 'Solved!');
+    assert.equal(p.win.TWGame.state.attempt.dropped, 1);
+  });
+
+  it('start_over_brings_the_marbles_back_and_clears_the_parts', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    const g = p.win.TWGame;
+    p.el('btnGo').fire('click');
+    p.tick(8);
+    p.drag(p.el('tray').children[0], TRAY, p.sq(5, 5));
+    assert.equal(g.state.attempt.dropped, 1);
+    p.el('btnRestart').fire('click');
+    assert.equal(g.state.attempt.dropped, 0);
+    assert.equal(g.state.board.describe(), '');
+  });
+
+  it('try_again_after_running_out_starts_on_a_clear_board', () => {
     const p = loadPage();
     p.tick(0.1);
     p.el('levelGrid').children[0].fire('click');
     const g = p.win.TWGame;
     p.drag(p.el('tray').children[0], TRAY, p.sq(5, 5));
-    p.el('btnGo').fire('click');
-    p.tick(8);
-    assert.equal(g.state.attempt.dropped, 1);
-    p.el('btnRestart').fire('click');
-    assert.equal(g.state.attempt.dropped, 0);
-    assert.equal(g.state.board.describe(), '5,5,S0');
+    g.state.fast = true;
+    dropAll(p, 8);
+    assert.equal(p.el('resultTitle').textContent, 'Out of marbles');
+    p.el('resultButtons').children[0].fire('click');
+    assert.equal(g.state.board.describe(), '');
   });
 
-  it('marble_missed_when_every_marble_is_needed_ends_the_try_at_once', () => {
+  it('page_refreshed_after_placing_parts_opens_the_puzzle_with_a_clear_board', () => {
     const p = loadPage();
     p.tick(0.1);
     p.el('levelGrid').children[0].fire('click');
+    p.drag(p.el('tray').children[0], TRAY, p.sq(3, 9));
+    p.el('btnGo').fire('click');
+    p.tick(8); // solved, so progress is saved
+    const again = loadPage(p.storage);
+    again.tick(0.1);
+    again.el('levelGrid').children[0].fire('click');
+    assert.equal(again.win.TWGame.state.board.describe(), '');
+    assert.equal(again.win.TWGame.progress.isSolved('First Tumble'), true);
+  });
+
+  it('old_saved_layout_from_an_earlier_version_is_not_put_back_on_the_board', () => {
+    const p = loadPage({ 'tumblewright-web-v1': JSON.stringify({ best: {}, layouts: { 'First Tumble': '3,9,S0 5,5,S1' }, sound: true }) });
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    assert.equal(p.win.TWGame.state.board.describe(), '');
+  });
+
+  it('next_puzzle_opened_after_a_solve_starts_on_a_clear_board', () => {
+    const p = loadPage();
+    p.tick(0.1);
+    p.el('levelGrid').children[0].fire('click');
+    p.drag(p.el('tray').children[0], TRAY, p.sq(3, 9));
     p.el('btnGo').fire('click');
     p.tick(8);
-    assert.equal(p.el('resultTitle').textContent, 'Not enough marbles left');
     p.el('resultButtons').children[0].fire('click');
-    assert.equal(p.win.TWGame.state.attempt.left, 3);
+    assert.equal(p.win.TWGame.state.index, 1);
+    assert.equal(p.win.TWGame.state.board.describe(), '');
   });
 
   it('help_opened_lists_all_seven_parts', () => {

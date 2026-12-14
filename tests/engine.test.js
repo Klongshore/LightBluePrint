@@ -284,14 +284,14 @@ describe('progress', () => {
     assert.equal(p.best.a, 2);
   });
 
-  it('saved_progress_loaded_keeps_bests_layouts_and_sound', () => {
-    const p = new TW.Progress();
+  it('saved_progress_loaded_keeps_bests_and_sound_but_no_layouts', () => {
+    const p = new TW.Progress({ layouts: { a: '1,1,S0' } }); // saved by an earlier version
     p.recordSolve('a', 2);
-    p.layouts.a = '1,1,S0';
     p.sound = false;
     const back = new TW.Progress(JSON.parse(JSON.stringify(p)));
     assert.equal(back.best.a, 2);
-    assert.equal(back.layouts.a, '1,1,S0');
+    assert.equal(back.layouts, undefined);
+    assert.equal(JSON.stringify(back).includes('1,1,S0'), false);
     assert.equal(back.sound, false);
   });
 

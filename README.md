@@ -2,7 +2,7 @@
 
 A marble contraption puzzle that runs in your web browser.
 
-Marbles drop from brass hoppers at the top of a workshop pegboard, one at a time. You build a contraption out of slants, belts, springs, funnels and more so that the marbles land in the green basket, and you can change it between marbles. The basket, the walls, the grinders and the grey steel parts are fixed; everything in your tray is yours to place.
+Marbles drop from brass hoppers at the top of a workshop pegboard, one at a time. You build a contraption out of slants, belts, springs, funnels and more so that a marble lands in the green basket. One marble in solves the puzzle, and you can change the contraption between marbles. The basket, the walls, the grinders and the grey steel parts are fixed; everything in your tray is yours to place.
 
 It's a plain static web site: no server, no build step and no downloads. Everything, the art and the sounds included, is drawn and made by the code itself.
 
@@ -12,7 +12,7 @@ It's a plain static web site: no server, no build step and no downloads. Everyth
 - **Online with GitHub Pages:** in this repository on GitHub, open **Settings → Pages**, set **Source** to *Deploy from a branch*, choose the `main` branch and the `/ (root)` folder, and press **Save**. After a minute or two the game is at `https://<your-user-name>.github.io/LightBluePrint/`.
 - **With a local web server** (optional): `npm start`, then go to http://localhost:8080.
 
-Your solved puzzles, your best part counts and the last layout on each puzzle are saved in the browser.
+Your solved puzzles and best part counts are saved in the browser. Placed parts are not: every puzzle starts on a clear board, including after a page refresh.
 
 ## How to play
 
@@ -20,7 +20,7 @@ Your solved puzzles, your best part counts and the last layout on each puzzle ar
 2. Drag a part from the tray onto an empty square on the board.
 3. Press **Drop a marble**. Each press drops one marble, from the hopper with the pulsing ring. Every puzzle has at least 3 marbles.
 4. While the next marble waits, move parts around: drag a part to another square, or drag it off the board to put it back in the tray.
-5. When enough marbles are in the basket, the puzzle is solved. If too many are lost to make it, press **Try again**: the marbles come back and your contraption stays.
+5. As soon as one marble lands in the basket, the puzzle is solved. The other marbles are extra tries. If none makes it, press **Try again** to start over.
 
 Solve a puzzle with no more parts than its par to earn three stars. The count is the most parts you had on the board when any marble dropped.
 
@@ -36,7 +36,7 @@ Solve a puzzle with no more parts than its par to earn three stars. The count is
 | Turn a part while dragging it | Mouse wheel | `R` |
 | Drop one marble | **Drop a marble** | `Space` |
 | Speed up the rolling marble | **Fast ×4** | `F` |
-| Get all the marbles back and start again | **Start over** | `S` |
+| Clear the board and get all the marbles back | **Start over** | `S` |
 | Clear the board | **Clear** (press twice) | `C` (twice) |
 | Back to the puzzle list | **Puzzles** | `Esc` |
 
@@ -91,7 +91,7 @@ Add a block to `js/levels.js`:
 == My Puzzle
 hint: One line of help shown beside the board.
 parts: S2 B3 J1
-marbles: 3 need 3 par 3
+marbles: 3 need 1 par 3
 sol: 2,1,S0 3,4,B0 4,4,B0
 map:
 ..H.........
@@ -100,7 +100,7 @@ map:
 ```
 
 - `parts`: part letter and how many. S slant, L low slant, B belt, C crate, F funnel, J spring, O peg.
-- `marbles`: marbles per hopper (all the hoppers together need at least 3), how many must reach the basket, and the par.
+- `marbles`: marbles per hopper (all the hoppers together need at least 3), how many must reach the basket (1 in every built-in puzzle), and the par.
 - `sol`: a known answer as `column,row,letter and facing`, counted from 0 at the top left. Facing 0 is down-right, runs right or straight up; 1 is down-left, runs left or kicks right; 2 is a spring that kicks left.
 - Map squares: `.` empty, `:` no building, `#` wall, `H` hopper, `G` basket, `X` grinder. Fixed steel parts: `\` `/` slants, `r` `l` low slants, `>` `<` belts, `C` crate, `V` funnel, `o` peg, `^` `K` `k` springs.
 
